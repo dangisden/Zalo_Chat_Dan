@@ -1,4 +1,4 @@
-// public/main.js
+// public/main.js — BẢN CÓ JOIN USER-ROOM
 const socket = io(); // Kết nối đến server
 const pathParts = window.location.pathname.split('/');
 const OA_ID = pathParts[pathParts.length - 1]; // Lấy OA ID từ URL
@@ -61,20 +61,26 @@ async function loadConversations() {
 
 // Chọn một cuộc hội thoại
 async function selectConversation(conversation) {
-    // Highlight conversation được chọn
+    // Highlight
     document.querySelectorAll('.conversation-item').forEach(item => {
         item.classList.remove('active');
     });
     
     const selectedElement = document.querySelector(`[data-user-id="${conversation.user_id}"]`);
-    if (selectedElement) {
-        selectedElement.classList.add('active');
-    }
+    if (selectedElement) selectedElement.classList.add('active');
     
     current_user_id = conversation.user_id;
     selectedConversation = conversation;
-    
-    // Cập nhật header
+
+    // --- NEW: join user-room theo user_id_by_app ---
+    if (window.__joinedUserRoom && window.__joinedUserRoom !== current_user_id) {
+        socket.emit('leave_user_room', window.__joinedUserRoom);
+    }
+    socket.emit('join_user_room', current_user_id);
+    window.__joinedUserRoom = current_user_id;
+    // ------------------------------------------------
+
+    // Header
     chatHeader.innerHTML = `
         <div class="chat-header-content">
             <div class="user-avatar">👤</div>
@@ -85,7 +91,7 @@ async function selectConversation(conversation) {
         </div>
     `;
     
-    // Cập nhật thông tin khách hàng
+    // Info
     customerInfo.innerHTML = `
         <h4>Thông tin khách hàng</h4>
         <p><strong>Tên:</strong> ${conversation.display_name || 'Chưa có tên'}</p>
@@ -96,25 +102,18 @@ async function selectConversation(conversation) {
     // Hiện form chat
     chatForm.style.display = 'flex';
     
-    // Tải lịch sử tin nhắn
+    // Lịch sử
     await loadMessageHistory();
 }
 
 // Tải lịch sử tin nhắn của một người dùng
 async function loadMessageHistory() {
     if (!current_user_id) return;
-    
     try {
         const response = await fetch(`/api/messages/${current_oa_id}/${current_user_id}`);
         const messages = await response.json();
-        
         chatMessages.innerHTML = '';
-        
-        messages.forEach(msgEvent => {
-            displayMessageFromEvent(msgEvent);
-        });
-        
-        // Cuộn xuống cuối
+        messages.forEach(msgEvent => displayMessageFromEvent(msgEvent));
         chatMessages.scrollTop = chatMessages.scrollHeight;
     } catch (error) {
         console.error('Lỗi khi tải lịch sử tin nhắn:', error);
@@ -124,14 +123,12 @@ async function loadMessageHistory() {
 // Hiển thị tin nhắn từ event database
 function displayMessageFromEvent(eventData) {
     const { event_type, payload, received_at } = eventData;
-    
     const div = document.createElement('div');
     div.classList.add('message');
-    
+
     let content = '';
     let isFromUser = false;
-    
-    // Xác định loại tin nhắn và hiển thị
+
     if (event_type.startsWith('user_send')) {
         isFromUser = true;
         content = formatMessageContent(event_type, payload);
@@ -139,32 +136,27 @@ function displayMessageFromEvent(eventData) {
         isFromUser = false;
         content = formatMessageContent(event_type, payload);
     } else {
-        return; // Bỏ qua các event khác
+        return;
     }
-    
-    if (!isFromUser) {
-        div.classList.add('sent');
-    }
-    
+
+    if (!isFromUser) div.classList.add('sent');
+
     div.innerHTML = `
         <div class="message-content">
             ${content}
             <small>${new Date(received_at).toLocaleTimeString('vi-VN')}</small>
         </div>
     `;
-    
     chatMessages.appendChild(div);
 }
 
 // Format nội dung tin nhắn theo loại
 function formatMessageContent(eventType, payload) {
     const message = payload.message;
-    
     switch (eventType) {
         case 'user_send_text':
         case 'oa_send_text':
             return `<p>${message?.text || '[Tin nhắn text]'}</p>`;
-            
         case 'user_send_image':
         case 'oa_send_image':
             const imageUrl = message?.attachments?.[0]?.payload?.url;
@@ -174,7 +166,6 @@ function formatMessageContent(eventType, payload) {
                     ${imageUrl ? `<img src="${imageUrl}" alt="Image" style="max-width: 200px; border-radius: 8px;" onclick="window.open('${imageUrl}', '_blank')">` : ''}
                 </div>
             `;
-            
         case 'user_send_audio':
         case 'oa_send_audio':
             const audioUrl = message?.attachments?.[0]?.payload?.url;
@@ -184,7 +175,6 @@ function formatMessageContent(eventType, payload) {
                     ${audioUrl ? `<audio controls><source src="${audioUrl}" type="audio/mpeg"></audio>` : ''}
                 </div>
             `;
-            
         case 'user_send_sticker':
         case 'oa_send_sticker':
             const stickerUrl = message?.attachments?.[0]?.payload?.url;
@@ -194,7 +184,6 @@ function formatMessageContent(eventType, payload) {
                     ${stickerUrl ? `<img src="${stickerUrl}" alt="Sticker" style="max-width: 100px;">` : ''}
                 </div>
             `;
-            
         case 'user_send_gif':
         case 'oa_send_gif':
             const gifUrl = message?.attachments?.[0]?.payload?.url;
@@ -204,7 +193,6 @@ function formatMessageContent(eventType, payload) {
                     ${gifUrl ? `<img src="${gifUrl}" alt="GIF" style="max-width: 200px; border-radius: 8px;">` : ''}
                 </div>
             `;
-            
         case 'user_send_link':
         case 'oa_send_link':
             const linkUrl = message?.attachments?.[0]?.payload?.url;
@@ -215,7 +203,6 @@ function formatMessageContent(eventType, payload) {
                     ${linkUrl ? `<a href="${linkUrl}" target="_blank" rel="noopener">${linkTitle || linkUrl}</a>` : ''}
                 </div>
             `;
-            
         case 'user_send_location':
         case 'oa_send_location':
             const location = message?.attachments?.[0]?.payload;
@@ -225,13 +212,10 @@ function formatMessageContent(eventType, payload) {
                     ${location ? `<p>Tọa độ: ${location.coordinates?.lat}, ${location.coordinates?.long}</p>` : ''}
                 </div>
             `;
-            
         case 'follow':
             return `<p class="system-message">🎉 Đã theo dõi OA</p>`;
-            
         case 'unfollow':
             return `<p class="system-message">👋 Đã bỏ theo dõi OA</p>`;
-            
         default:
             return `<p>[${eventType}]</p>`;
     }
@@ -244,8 +228,7 @@ function displayMessage(event) {
 
     let content = '';
     let isFromUser = false;
-    
-    // Phân tích sự kiện từ Zalo
+
     if (event.event_name.startsWith('user_send')) {
         isFromUser = true;
         content = formatMessageContent(event.event_name, event);
@@ -256,12 +239,10 @@ function displayMessage(event) {
         content = formatMessageContent(event.event_name, event);
         isFromUser = false;
     } else {
-        return; // Bỏ qua các sự kiện không phải tin nhắn
+        return;
     }
 
-    if (!isFromUser) {
-        div.classList.add('sent');
-    }
+    if (!isFromUser) div.classList.add('sent');
 
     div.innerHTML = `
         <div class="message-content">
@@ -269,39 +250,32 @@ function displayMessage(event) {
             <small>${new Date().toLocaleTimeString('vi-VN')}</small>
         </div>
     `;
-    
     chatMessages.appendChild(div);
-    chatMessages.scrollTop = chatMessages.scrollHeight; // Tự cuộn xuống
+    chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
 // Lắng nghe sự kiện 'zalo_event' từ server
 socket.on('zalo_event', (event) => {
     console.log('Nhận được sự kiện từ Zalo:', event);
-    
+
     // Chỉ xử lý event của OA hiện tại
     if (event.oa_id === current_oa_id) {
-        const senderName = event.sender?.display_name || 
-                          event.sender?.displayName || 
-                          'Người dùng ' + (event.sender?.id ? event.sender.id.substr(-4) : 'Unknown');
-        
-        // Nếu đang chat với user này, hiển thị tin nhắn ngay
+        const senderName = event.sender?.display_name || event.sender?.displayName || 'Người dùng ' + (event.sender?.id ? event.sender.id.substr(-4) : 'Unknown');
+
         if (current_user_id && event.sender && event.sender.id === current_user_id) {
             displayMessage(event);
-        } 
-        // Nếu không phải user đang chat, hiển thị notification
-        else if (event.event_name.startsWith('user_send') || event.event_name === 'follow') {
+        } else if (event.event_name.startsWith('user_send') || event.event_name === 'follow') {
             const messagePreview = getMessagePreview(event.event_name, event);
             showNewMessageNotification(senderName, messagePreview);
         }
-        
-        // Cập nhật lại danh sách conversation nếu có tin nhắn mới từ user khác
+
         if (event.event_name === 'user_send_text' || event.event_name === 'follow') {
-            setTimeout(() => loadConversations(), 1000); // Delay 1s để DB cập nhật
+            setTimeout(() => loadConversations(), 1000);
         }
     }
 });
 
-// Xử lý khi form gửi tin nhắn được submit
+// Form gửi tin nhắn
 chatForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     
@@ -309,32 +283,19 @@ chatForm.addEventListener('submit', async (e) => {
         alert('Vui lòng chọn một cuộc hội thoại trước khi gửi tin nhắn!');
         return;
     }
-    
     const text = messageInput.value.trim();
     if (!text) return;
 
     try {
-        // Gửi tin nhắn đến server qua API
         const response = await fetch('/api/send-message', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                oa_id: current_oa_id,
-                user_id: current_user_id,
-                text: text
-            })
+            body: JSON.stringify({ oa_id: current_oa_id, user_id: current_user_id, text })
         });
-        
         const result = await response.json();
-        
         if (result.success) {
-            // Hiển thị tin nhắn vừa gửi lên giao diện ngay lập tức
-            const sentEvent = {
-                event_name: 'oa_send_text',
-                message: { text: text }
-            };
+            const sentEvent = { event_name: 'oa_send_text', message: { text } };
             displayMessage(sentEvent);
-            
             messageInput.value = '';
             messageInput.focus();
         } else {
@@ -346,65 +307,44 @@ chatForm.addEventListener('submit', async (e) => {
     }
 });
 
-// Hiển thị notification tin nhắn mới
+// Notification
 function showNewMessageNotification(senderName, messagePreview) {
-    // Tạo notification element
     const notification = document.createElement('div');
     notification.className = 'new-message-notification';
     notification.innerHTML = `
         <strong>💬 Tin nhắn mới từ ${senderName}</strong>
         <p style="margin: 5px 0 0 0; font-size: 14px; opacity: 0.9;">${messagePreview}</p>
     `;
-    
-    // Thêm vào body
     document.body.appendChild(notification);
-    
-    // Tự động ẩn sau 5 giây
     setTimeout(() => {
         notification.style.animation = 'slideInRight 0.3s ease reverse';
-        setTimeout(() => {
-            if (notification.parentNode) {
-                notification.parentNode.removeChild(notification);
-            }
-        }, 300);
+        setTimeout(() => { notification.parentNode && notification.parentNode.removeChild(notification); }, 300);
     }, 5000);
-    
-    // Click để ẩn
     notification.addEventListener('click', () => {
         notification.style.animation = 'slideInRight 0.3s ease reverse';
-        setTimeout(() => {
-            if (notification.parentNode) {
-                notification.parentNode.removeChild(notification);
-            }
-        }, 300);
+        setTimeout(() => { notification.parentNode && notification.parentNode.removeChild(notification); }, 300);
     });
 }
 
-// Lấy preview text từ message content
 function getMessagePreview(eventType, payload) {
     switch (eventType) {
         case 'user_send_text':
             return payload.message?.text?.substring(0, 50) + (payload.message?.text?.length > 50 ? '...' : '') || 'Tin nhắn văn bản';
-        case 'user_send_image':
-            return '📷 Đã gửi hình ảnh';
-        case 'user_send_audio':
-            return '🎵 Đã gửi voice message';
-        case 'user_send_sticker':
-            return '😄 Đã gửi sticker';
-        case 'user_send_gif':
-            return '🎬 Đã gửi GIF';
-        case 'user_send_link':
-            return '🔗 Đã gửi link';
-        case 'user_send_location':
-            return '📍 Đã chia sẻ vị trí';
-        case 'follow':
-            return '🎉 Đã theo dõi OA';
-        default:
-            return 'Tin nhắn mới';
+        case 'user_send_image': return '📷 Đã gửi hình ảnh';
+        case 'user_send_audio': return '🎵 Đã gửi voice message';
+        case 'user_send_sticker': return '😄 Đã gửi sticker';
+        case 'user_send_gif': return '🎬 Đã gửi GIF';
+        case 'user_send_link': return '🔗 Đã gửi link';
+        case 'user_send_location': return '📍 Đã chia sẻ vị trí';
+        case 'follow': return '🎉 Đã theo dõi OA';
+        default: return 'Tin nhắn mới';
     }
 }
 
-// Ngắt kết nối khỏi room khi rời trang
+// Cleanup
 window.addEventListener('beforeunload', () => {
     socket.emit('leave_oa_room', current_oa_id);
+    if (window.__joinedUserRoom) {
+        socket.emit('leave_user_room', window.__joinedUserRoom);
+    }
 });
